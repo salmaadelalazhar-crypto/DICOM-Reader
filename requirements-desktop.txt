@@ -1,0 +1,13 @@
+# Exact versions used to build the Windows program (Python 3.11, 64-bit).
+PySide6==6.9.2
+pydicom==3.0.1
+pylibjpeg==2.1.0
+pylibjpeg-libjpeg==2.3.0
+pylibjpeg-openjpeg>=2.3
+numpy==2.2.6
+pandas==2.2.3
+openpyxl==3.1.5
+piper-tts>=1.9.0,<2
+lameenc>=1.7
+pyinstaller==6.16.0
+pyinstaller-hooks-contrib==2025.9

@@ -1,0 +1,13 @@
+# Desktop interface
+PySide6>=6.8,<6.10
+# DICOM reading and analysis
+pydicom>=3.0
+pylibjpeg>=2.0
+pylibjpeg-libjpeg>=2.1
+pylibjpeg-openjpeg>=2.3
+numpy>=1.24
+pandas>=2.0
+openpyxl>=3.1
+# Local offline neural text-to-speech (Piper TTS) and MP3 encoding
+piper-tts>=1.9.0,<2
+lameenc>=1.7
