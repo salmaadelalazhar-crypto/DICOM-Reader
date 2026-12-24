@@ -167,7 +167,7 @@ class SingleResultView(QWidget):
         if not shiboken6.isValid(self):
             return
         self.listen_btn.setEnabled(True)
-        self._set_status(notice(tr('تعذّر الاتصال بخدمة الصوت.'), "error"))
+        self._set_status(notice(tr('تعذّر تجهيز الصوت محلياً.'), "error"))
 
     def _show_audio(self, mp3, autoplay=False):
         while self.audio_box.count():
