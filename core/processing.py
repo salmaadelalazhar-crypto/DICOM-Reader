@@ -74,6 +74,139 @@ def modality_name(code):
     return modality_names().get(code, code)
 
 
+def _clean_tag_text(ds, tag):
+    """Return a clean non-empty string DICOM tag value, or '' if absent."""
+    val = getattr(ds, tag, None)
+    if val is None:
+        return ""
+    if isinstance(val, (list, tuple)):
+        parts = [str(v).strip() for v in val if str(v).strip()]
+        return ", ".join(parts)
+    text = str(val).strip()
+    return text if text and text.lower() != "none" else ""
+
+
+def _infer_plane(ds):
+    """Infer anatomical plane (Axial / Sagittal / Coronal) from ImageOrientationPatient."""
+    iop = getattr(ds, "ImageOrientationPatient", None)
+    if iop is None:
+        return ""
+    try:
+        vals = [float(x) for x in iop]
+        if len(vals) != 6:
+            return ""
+        row = np.asarray(vals[:3], dtype=np.float32)
+        col = np.asarray(vals[3:], dtype=np.float32)
+        normal = np.abs(np.cross(row, col))
+        axis = int(np.argmax(normal))
+        if normal[axis] < 0.7:
+            return ""
+        return ("Sagittal", "Coronal", "Axial")[axis]
+    except Exception:
+        return ""
+
+
+def _format_laterality(code):
+    c = (code or "").strip().upper()
+    if c == "L":
+        return tr("أيسر")
+    if c == "R":
+        return tr("أيمن")
+    if c == "B":
+        return tr("ثنائي الجانب")
+    return code.strip() if code else ""
+
+
+def _extract_clinical_details(ds, modality):
+    """Read useful, non-diagnostic DICOM tags for the medical report (not the basic metadata table)."""
+    details = {}
+    for key, tag in (
+        ("study_desc", "StudyDescription"),
+        ("series_desc", "SeriesDescription"),
+        ("protocol", "ProtocolName"),
+        ("reason", "RequestedProcedureDescription"),
+        ("contrast", "ContrastBolusAgent"),
+        ("contrast_route", "ContrastBolusRoute"),
+        ("manufacturer", "Manufacturer"),
+        ("institution", "InstitutionName"),
+        ("study_time", "StudyTime"),
+        ("spacing", "SpacingBetweenSlices"),
+    ):
+        val = _clean_tag_text(ds, tag)
+        if val:
+            details[key] = val
+
+    if "reason" not in details:
+        alt_reason = _clean_tag_text(ds, "ReasonForStudy")
+        if alt_reason:
+            details["reason"] = alt_reason
+
+    lat = _clean_tag_text(ds, "ImageLaterality") or _clean_tag_text(ds, "Laterality")
+    if lat:
+        details["laterality"] = _format_laterality(lat)
+
+    plane = _infer_plane(ds)
+    if plane:
+        details["plane"] = plane
+
+    if modality in ("CT", "CR", "DX"):
+        for key, tag in (("kvp", "KVP"), ("mas", "Exposure"), ("tube_current", "XRayTubeCurrent")):
+            val = _clean_tag_text(ds, tag)
+            if val:
+                details[key] = val
+
+    if modality == "CT":
+        wc = _clean_tag_text(ds, "WindowCenter")
+        ww = _clean_tag_text(ds, "WindowWidth")
+        if wc and ww:
+            details["window_center"] = wc
+            details["window_width"] = ww
+
+    if modality == "MR":
+        for key, tag in (
+            ("field_strength", "MagneticFieldStrength"),
+            ("tr", "RepetitionTime"),
+            ("te", "EchoTime"),
+            ("flip_angle", "FlipAngle"),
+            ("sequence", "ScanningSequence"),
+        ):
+            val = _clean_tag_text(ds, tag)
+            if val:
+                details[key] = val
+
+    if modality in ("MG", "CR", "DX"):
+        vp = _clean_tag_text(ds, "ViewPosition")
+        if vp:
+            details["view_position"] = vp
+
+    if modality == "MG":
+        for key, tag in (("compression_force", "CompressionForce"), ("body_thickness", "BodyPartThickness")):
+            val = _clean_tag_text(ds, tag)
+            if val:
+                details[key] = val
+
+    if modality == "US":
+        td = _clean_tag_text(ds, "TransducerType") or _clean_tag_text(ds, "ImageType")
+        if td:
+            details["us_mode"] = td
+
+    if modality in ("PT", "NM"):
+        units = _clean_tag_text(ds, "Units")
+        if units:
+            details["units"] = units
+        rp_seq = getattr(ds, "RadiopharmaceuticalInformationSequence", None)
+        if rp_seq:
+            first_rp = rp_seq[0]
+            agent = _clean_tag_text(first_rp, "Radiopharmaceutical")
+            if agent:
+                details["radiopharm"] = agent
+            dose = _clean_tag_text(first_rp, "RadionuclideTotalDose")
+            if dose:
+                details["total_dose"] = dose
+
+    return details
+
+
 # English keys that tests and callers may use instead of the translated labels
 _META_ALIASES = {
     'filename': 'اسم الملف',
@@ -140,8 +273,25 @@ def clinical_analysis(ds, img2d):
     slope = _number(getattr(ds, 'RescaleSlope', None), 1.0)
     intercept = _number(getattr(ds, 'RescaleIntercept', None), 0.0)
 
+    hu_stats = None
+    tissue_pct = None
     if modality == 'CT':
-        hu_mean = p_mean * slope + intercept
+        hu_img = img2d * slope + intercept
+        hu_mean = float(np.mean(hu_img))
+        hu_stats = {
+            "min": float(np.min(hu_img)),
+            "p10": float(np.percentile(hu_img, 10)),
+            "p50": float(np.percentile(hu_img, 50)),
+            "p90": float(np.percentile(hu_img, 90)),
+            "max": float(np.max(hu_img)),
+        }
+        total_px = float(hu_img.size) or 1.0
+        tissue_pct = {
+            "air": float(np.sum(hu_img < -200)) * 100.0 / total_px,
+            "fat": float(np.sum((hu_img >= -200) & (hu_img < -20))) * 100.0 / total_px,
+            "soft": float(np.sum((hu_img >= -20) & (hu_img < 100))) * 100.0 / total_px,
+            "bone": float(np.sum(hu_img >= 100)) * 100.0 / total_px,
+        }
 
     h, w = img2d.shape
     mid = w // 2
@@ -167,9 +317,12 @@ def clinical_analysis(ds, img2d):
         "mean": p_mean,
         "std": p_std,
         "hu_mean": hu_mean,
+        "hu_stats": hu_stats,
+        "tissue_pct": tissue_pct,
         "symmetry": symmetry,
         "norm": norm,
         "modality": modality,
+        "details": _extract_clinical_details(ds, modality),
     }
 
 
@@ -205,9 +358,110 @@ def build_report(meta, a):
     else:
         lines.append(tr('متوسط شدة الإشارة {v0:.1f} بانحراف معياري {v1:.1f}.', v0=a['mean'], v1=a['std']))
 
+    details = a.get("details") or {}
+
+    if details.get("study_desc"):
+        lines.append(tr('وصف الفحص: {v0}.', v0=details["study_desc"]))
+    if details.get("series_desc"):
+        lines.append(tr('السلسلة: {v0}.', v0=details["series_desc"]))
+    if details.get("protocol") and details.get("protocol") != details.get("series_desc"):
+        lines.append(tr('البروتوكول: {v0}.', v0=details["protocol"]))
+    if details.get("reason"):
+        lines.append(tr('سبب الفحص: {v0}.', v0=details["reason"]))
+    if details.get("laterality"):
+        lines.append(tr('الجانب: {v0}.', v0=details["laterality"]))
+    if details.get("plane"):
+        lines.append(tr('اتجاه المقطع: {v0}.', v0=details["plane"]))
+    if details.get("contrast"):
+        contrast_text = details["contrast"]
+        if details.get("contrast_route"):
+            contrast_text += f" ({details['contrast_route']})"
+        lines.append(tr('الصبغة: {v0}.', v0=contrast_text))
+
+    hu_stats = a.get("hu_stats")
+    tissue_pct = a.get("tissue_pct")
+    if mod == 'CT' and hu_stats and tissue_pct:
+        lines.append(tr(
+            'توزيع الكثافة (HU): الأدنى {v0:.0f}، المئين العاشر {v1:.0f}، الوسيط {v2:.0f}، المئين التسعون {v3:.0f}، الأعلى {v4:.0f}.',
+            v0=hu_stats["min"], v1=hu_stats["p10"], v2=hu_stats["p50"],
+            v3=hu_stats["p90"], v4=hu_stats["max"],
+        ))
+        lines.append(tr(
+            'نسب الكثافة في الشريحة: هواء {v0:.1f}%، شحم {v1:.1f}%، أنسجة رخوة {v2:.1f}%، عظم {v3:.1f}%.',
+            v0=tissue_pct["air"], v1=tissue_pct["fat"],
+            v2=tissue_pct["soft"], v3=tissue_pct["bone"],
+        ))
+        ct_params = []
+        if details.get("kvp"):
+            ct_params.append(f"kVp {details['kvp']}")
+        if details.get("mas"):
+            ct_params.append(f"mAs {details['mas']}")
+        elif details.get("tube_current"):
+            ct_params.append(f"mA {details['tube_current']}")
+        if details.get("window_center") and details.get("window_width"):
+            ct_params.append(f"W/L {details['window_width']}/{details['window_center']}")
+        if ct_params:
+            lines.append(tr('إعدادات الأشعة المقطعية: {v0}.', v0=", ".join(ct_params)))
+
+    if mod == 'MR':
+        mr_params = []
+        if details.get("sequence"):
+            mr_params.append(f"Sequence {details['sequence']}")
+        if details.get("field_strength"):
+            mr_params.append(f"{details['field_strength']} T")
+        if details.get("tr"):
+            mr_params.append(f"TR {details['tr']} ms")
+        if details.get("te"):
+            mr_params.append(f"TE {details['te']} ms")
+        if details.get("flip_angle"):
+            mr_params.append(f"Flip {details['flip_angle']}°")
+        if mr_params:
+            lines.append(tr('معاملات الرنين المغناطيسي: {v0}.', v0=", ".join(mr_params)))
+
+    if mod in ('MG', 'CR', 'DX'):
+        if details.get("view_position"):
+            lines.append(tr('وضعية التصوير: {v0}.', v0=details["view_position"]))
+        if mod in ('CR', 'DX'):
+            xr_params = []
+            if details.get("kvp"):
+                xr_params.append(f"kVp {details['kvp']}")
+            if details.get("mas"):
+                xr_params.append(f"mAs {details['mas']}")
+            if xr_params:
+                lines.append(tr('إعدادات الأشعة: {v0}.', v0=", ".join(xr_params)))
+        if mod == 'MG':
+            mg_params = []
+            if details.get("body_thickness"):
+                mg_params.append(tr('سماكة الضغط {v0} ملم', v0=details["body_thickness"]))
+            if details.get("compression_force"):
+                mg_params.append(tr('قوة الضغط {v0} نيوتن', v0=details["compression_force"]))
+            if mg_params:
+                lines.append(tr('بيانات تصوير الثدي: {v0}.', v0="، ".join(mg_params)))
+
+    if mod == 'US' and details.get("us_mode"):
+        lines.append(tr('بيانات الموجات فوق الصوتية: {v0}.', v0=details["us_mode"]))
+
+    if mod in ('PT', 'NM'):
+        nuc_parts = []
+        if details.get("radiopharm"):
+            nuc_parts.append(details["radiopharm"])
+        if details.get("total_dose"):
+            nuc_parts.append(tr('الجرعة {v0}', v0=details["total_dose"]))
+        if details.get("units"):
+            nuc_parts.append(tr('الوحدة {v0}', v0=details["units"]))
+        if nuc_parts:
+            lines.append(tr('بيانات الطب النووي: {v0}.', v0="، ".join(nuc_parts)))
+
     sym = a.get("symmetry", 0.0) * 100.0
     sym_desc = tr('جيد') if sym >= 85 else (tr('مقبول') if sym >= 70 else tr('منخفض'))
     lines.append(tr('نسبة التماثل بين الجانبين {v0:.1f} بالمئة، وهو تماثل {v1}.', v0=sym, v1=sym_desc))
+
+    if details.get("study_time"):
+        lines.append(tr('وقت الفحص: {v0}.', v0=details["study_time"]))
+    if details.get("manufacturer") or details.get("institution"):
+        device_parts = [p for p in (details.get("manufacturer"), details.get("institution")) if p]
+        lines.append(tr('الجهاز والجهة: {v0}.', v0=" - ".join(device_parts)))
+
     lines.append(tr('تنبيه طبي: هذا التقرير آلي للمساعدة السريرية فقط، ويجب مراجعته من قبل الطبيب المختص.'))
     return lines
 
@@ -349,6 +603,15 @@ def build_examination_summary(slices):
         tr('نوع الفحص: {v0}.', v0=first.get(tr('نوع الجهاز'), tr('غير متوفر'))),
         tr('الجزء المفحوص: {v0}.', v0=first.get(tr('الجزء المفحوص'), tr('غير محدد'))),
     ]
+    first_details = slices[0].analysis.get('details') or {}
+    if first_details.get('study_desc'):
+        lines.append(tr('وصف الفحص: {v0}.', v0=first_details['study_desc']))
+    if first_details.get('plane'):
+        lines.append(tr('اتجاه المقطع: {v0}.', v0=first_details['plane']))
+    if first_details.get('contrast'):
+        lines.append(tr('الصبغة: {v0}.', v0=first_details['contrast']))
+    if len(slices) > 1 and first_details.get('spacing'):
+        lines.append(tr('المسافة بين الشرائح: {v0} ملم.', v0=first_details['spacing']))
     hu_values = [s.analysis['hu_mean'] for s in slices if s.analysis.get('hu_mean') is not None]
     if hu_values:
         lines.append(tr('متوسط الكثافة عبر الشرائح من {v0:.1f} إلى {v1:.1f} وحدة هونسفيلد (HU).',
