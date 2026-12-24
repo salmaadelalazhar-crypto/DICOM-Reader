@@ -29,7 +29,7 @@
   "تنزيل ملخص الفحص بالكامل (Excel)": "Download Complete Examination Summary (Excel)",
   "يحوّل نص التقرير إلى كلام مسموع": "Converts the report text into spoken audio",
   "جارٍ تجهيز الصوت...": "Preparing audio...",
-  "تعذّر الاتصال بخدمة الصوت.": "Could not connect to the audio service.",
+  "تعذّر تجهيز الصوت محلياً.": "Could not prepare local audio.",
   "صوت التقرير الطبي": "Medical Report Audio",
   "الشريحة {v0} من {v1}": "Slice {v0} of {v1}",
   "الجزء المفحوص": "Body part examined",
