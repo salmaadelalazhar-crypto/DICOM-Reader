@@ -293,7 +293,7 @@ def clinical_analysis(ds, img2d):
             "bone": float(np.sum(hu_img >= 100)) * 100.0 / total_px,
         }
 
-    h, w = img2d.shape
+    _, w = img2d.shape
     mid = w // 2
     if mid == 0:
         # one pixel wide: there are no two sides to compare
