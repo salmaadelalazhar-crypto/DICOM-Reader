@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Tests for clinical desktop GUI: accessible navigation, Enter/Space activation,
-patient data disclosure toggle, and slice navigation without Gemini.
+patient data disclosure toggle, and slice navigation.
 """
 import os
 import unittest

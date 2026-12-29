@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Tests for desktop runtime: Windows UI language detection, Arabic/English selection,
-and locale fallback without AI or external services.
+and locale fallback.
 """
 import os
 import sys
@@ -9,7 +9,6 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from helpers import synthetic_dicom  # noqa: F401
 from desktop.i18n import device_locale, language, select_language
 
 
