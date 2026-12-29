@@ -113,7 +113,7 @@ class SingleResultView(QWidget):
 
         row = QHBoxLayout()
         self.listen_btn = button(tr('🔊 الاستماع للتقرير'), tip=tr('يحوّل نص التقرير إلى كلام مسموع'))
-        self.play_btn = self.listen_btn  # old name
+        self.play_btn = self.listen_btn
         self.excel_btn = button(tr('⬇️ تنزيل التقرير (Excel)'), "download")
         row.addWidget(self.listen_btn)
         row.addWidget(self.excel_btn)
@@ -229,7 +229,7 @@ class ExaminationResultView(QWidget):
 
         actions = QHBoxLayout()
         self.exam_excel_btn = button(tr('تنزيل ملخص الفحص بالكامل (Excel)'), "download")
-        self.all_excel_btn = self.exam_excel_btn  # old name
+        self.all_excel_btn = self.exam_excel_btn
         actions.addWidget(self.exam_excel_btn)
         layout.addLayout(actions)
 
@@ -284,6 +284,6 @@ class ExaminationResultView(QWidget):
         save_bytes(self, data, f"examination_summary_{datetime.now():%Y%m%d_%H%M%S}.xlsx", "Excel (*.xlsx)")
 
 
-# old names, kept so existing imports keep working
+# Compatibility aliases for existing imports
 ResultView = SingleResultView
 MultiFrameResultView = ExaminationResultView

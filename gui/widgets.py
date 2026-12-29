@@ -126,7 +126,7 @@ def clear_layout(layout):
 
 
 class Collapsible(QWidget):
-    """Keyboard-accessible section: Enter/Space on the header shows or hides its content."""
+    """Keyboard-accessible section: Enter on the header shows or hides its content."""
 
     def __init__(self, title, content_factory, expanded=False):
         super().__init__()

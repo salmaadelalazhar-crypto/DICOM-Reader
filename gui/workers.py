@@ -1,4 +1,4 @@
-"""Run slow work (DICOM analysis, gTTS, Gemini) off the UI thread so the window never freezes."""
+"""Run slow work (DICOM analysis and speech synthesis) off the UI thread so the window never freezes."""
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 
 

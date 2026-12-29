@@ -1,4 +1,4 @@
-"""Accessible, high-contrast look of the original app, as a Qt style sheet."""
+"""Accessible, high-contrast Qt style sheet."""
 BLUE = "#0b5394"
 GREEN = "#0b6e3a"
 GREEN_DARK = "#064d28"
@@ -39,8 +39,6 @@ QLabel[tone="error"] {{ background: #fdecee; border-{lead}: 6px solid #a10d20; b
 QLabel[tone="success"] {{ background: #e8f6ee; border-{lead}: 6px solid {GREEN}; border-radius: 8px; padding: 10px 14px; color: {GREEN_DARK}; }}
 QFrame#dropzone {{ border: 3px dashed #7fa1cc; border-radius: 12px; background: #f3f6fa; }}
 QFrame#card {{ border: 1px solid #d5dde8; border-radius: 12px; background: #ffffff; }}
-QFrame#userMsg {{ border-radius: 12px; background: #f1f4f8; }}
-QFrame#aiMsg {{ border: 1px solid #d5dde8; border-radius: 12px; background: #ffffff; }}
 QLineEdit, QPlainTextEdit, QComboBox {{ border: 2px solid #7d8ba0; border-radius: 8px; padding: 6px 8px; background: #fff; }}
 QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus {{ border-color: {FOCUS}; }}
 QTableWidget {{ gridline-color: #d5dde8; font-size: 11pt; }}
